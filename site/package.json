@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "ethers": "6.16.0",
-    "@gkgo/deploy-kit": "file:../../deploy-kit"
+    "@gkgo/contract-api": "file:../../../contract-api"
   },
   "devDependencies": {
     "typescript": "5.9.3",
