@@ -77,7 +77,7 @@ function render() {
       <label>mode: <select id="mode">
         <option value="credits" ${mode === "credits" ? "selected" : ""}>credits</option>
         <option value="real" ${mode === "real" ? "selected" : ""}>real</option>
-        <option value="private" ${mode === "private" ? "selected" : ""}>private (RAILGUN)</option>
+        <option value="private" ${mode === "private" ? "selected" : ""} ${isPrivacySupported(cfg.chainId) ? "" : "disabled"}>private (RAILGUN)</option>
       </label></label>
       ${account ? `<span id="balances" class="muted"></span>` : ""}
     </div>
