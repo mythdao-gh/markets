@@ -8,7 +8,8 @@
     "test:e2e": "node e2e/integration.mjs"
   },
   "dependencies": {
-    "ethers": "6.16.0"
+    "ethers": "6.16.0",
+    "@gkgo/deploy-kit": "file:../../deploy-kit"
   },
   "devDependencies": {
     "typescript": "5.9.3",

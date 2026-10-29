@@ -58,7 +58,8 @@ contract Deploy is Script {
         vm.stopBroadcast();
 
         string memory json = string.concat(
-            '{\n  "factory": "', vm.toString(address(factory)),
+            '{\n  "chainId": ', vm.toString(block.chainid),
+            ',\n  "factory": "', vm.toString(address(factory)),
             '",\n  "eventBeacon": "', vm.toString(address(eventBeacon)),
             '",\n  "outcomeBeacon": "', vm.toString(address(outcomeBeacon)),
             '",\n  "trustedEventImpl": "', vm.toString(address(eventImpl)),
