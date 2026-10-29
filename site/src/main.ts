@@ -4,9 +4,11 @@
 // resolves through the configured beacon to the version-pinned trusted
 // implementation (address mode). Inputs are on-chain only; no backend.
 import { BrowserProvider, Contract, Interface, formatUnits, getAddress, parseUnits } from "ethers";
+import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@gkgo/deploy-kit/src/private-coin.ts";
+import { bootstrapRailgunSession, type RailgunHost } from "@gkgo/deploy-kit/src/railgun.ts";
 
 interface Config {
-  rpcUrl?: string;
+  chainId?: number;
   factory: string;
   eventBeacon: string;
   outcomeBeacon: string;
@@ -15,6 +17,9 @@ interface Config {
   underlying: string;
   resolver: string;
   credits: string;
+  stakeToken?: string;
+  feeTokenAddress?: string | null;
+  rpcUrl?: string;
 }
 
 const ERC1967_BEACON_SLOT = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50";
@@ -54,7 +59,7 @@ const app = document.getElementById("app")!;
 let cfg: Config;
 let provider: BrowserProvider;
 let account: string | null = null;
-let creditsMode = true; // credits-first default
+let mode: "credits" | "real" | "private" = "credits"; // credits-first default
 
 function el(html: string) {
   app.innerHTML = html;
@@ -69,7 +74,11 @@ function render() {
   el(`
     <div class="card row">
       <button id="connect">${account ? account.slice(0, 10) + "…" : "connect wallet"}</button>
-      <label><input type="checkbox" id="mode" ${creditsMode ? "checked" : ""}/> credits mode</label>
+      <label>mode: <select id="mode">
+        <option value="credits" ${mode === "credits" ? "selected" : ""}>credits</option>
+        <option value="real" ${mode === "real" ? "selected" : ""}>real</option>
+        <option value="private" ${mode === "private" ? "selected" : ""}>private (RAILGUN)</option>
+      </label></label>
       ${account ? `<span id="balances" class="muted"></span>` : ""}
     </div>
     <div class="card">
@@ -86,7 +95,7 @@ function render() {
   `);
   document.getElementById("connect")!.onclick = connect;
   document.getElementById("mode")!.onchange = (e) => {
-    creditsMode = (e.target as HTMLInputElement).checked;
+    mode = (e.target as HTMLSelectElement).value as typeof mode;
     render();
   };
   document.getElementById("open")!.onclick = openByAddress;
@@ -162,6 +171,38 @@ async function explore() {
   }
 }
 
+function railgunHost(): RailgunHost {
+  if (!window.ethereum || !account) throw new Error("connect first");
+  return {
+    chainId: cfg.chainId ?? 31337,
+    rpcUrl: cfg.rpcUrl ?? "http://127.0.0.1:8545",
+    provider: window.ethereum as never,
+    account: account as `0x${string}`,
+    feeTokenAddress: (cfg.feeTokenAddress ?? undefined) as `0x${string}` | undefined,
+    onStatus: (m) => status(`privacy: ${m}`),
+  };
+}
+
+function status(msg: string) {
+  const d = document.getElementById("openStatus");
+  if (d) d.textContent = msg;
+}
+
+/** Shield underlying into the user's RAILGUN balance (public on-ramp tx). */
+async function shieldUnderlying(amount: bigint) {
+  const host = railgunHost();
+  const session = await bootstrapRailgunSession(host);
+  const sh = await shieldErc20(
+    { ...host, railgunAddress: session.railgunAddress, shieldPrivateKey: session.shieldPrivateKey },
+    cfg.underlying as `0x${string}`,
+    amount,
+  );
+  const s = await provider.getSigner();
+  const u = new Contract(cfg.underlying, UNDERLYING_IFACE, s);
+  await (await u.approve(sh.to, amount)).wait();
+  await (await s.sendTransaction({ to: sh.to, data: sh.data })).wait();
+}
+
 async function showEvent(addr: string) {
   if (!account) await connect();
   const evt = new Contract(addr, EVENT_IFACE, provider);
@@ -174,7 +215,8 @@ async function showEvent(addr: string) {
   const myCredits = (await credits.creditsOf(account!)) as bigint;
 
   for (let k = 0; k < n; k++) {
-    const t = new Contract((await evt.outcomeToken(k)) as string, TOKEN_IFACE, provider);
+    const tokenAddr = (await evt.outcomeToken(k)) as string;
+    const t = new Contract(tokenAddr, TOKEN_IFACE, provider);
     const [real, fake] = (await Promise.all([t.realOf(account!), t.fakeOf(account!)])) as [bigint, bigint];
     rows.push(`
       <div class="card">
@@ -182,8 +224,8 @@ async function showEvent(addr: string) {
         <span class="muted"> · you: <span class="real">${real}</span> real + <span class="credits">${fake}</span> fake</span>
         <div class="row">
           <input id="amt${k}" placeholder="amount" type="number" min="0"/>
-          <button id="go${k}">${creditsMode ? "convert credits → fake" : "deposit real"}</button>
-          ${Number(status) !== 0 ? `<button id="red${k}">redeem</button>` : ""}
+          <button id="go${k}">${mode === "credits" ? "convert credits → fake" : mode === "private" ? "deposit privately" : "deposit real"}</button>
+          ${Number(status) !== 0 ? `<button id="red${k}">redeem${mode === "private" ? " privately" : ""}</button>` : ""}
         </div>
       </div>`);
   }
@@ -195,7 +237,9 @@ async function showEvent(addr: string) {
       <div>status: <b>${statusName}</b>${Number(status) === 1 ? ` — winner: outcome #${winner}` : ""}
         · resolution block ${rb}</div>
       <div class="row">credits: <span class="credits">${myCredits}</span>
-        <button id="welcome">claim welcome credits</button></div>
+        <button id="welcome">claim welcome credits</button>
+        ${mode === "private" ? `<input id="shieldAmt" placeholder="amount" type="number" min="0"/><button id="shield">shield underlying</button>` : ""}</div>
+      ${mode === "private" ? `<div class="muted">private mode: deposits/redeems run over RAILGUN (positions live in your shielded balance). Credits stay public.</div>` : ""}
       ${rows.join("")}
     </div>`;
 
@@ -204,13 +248,40 @@ async function showEvent(addr: string) {
     await (await new Contract(cfg.credits, CREDITS_IFACE, s).claimWelcome()).wait();
     showEvent(addr);
   };
+  const shieldBtn = document.getElementById("shield");
+  if (shieldBtn) {
+    shieldBtn.onclick = async () => {
+      const amt = BigInt((document.getElementById("shieldAmt") as HTMLInputElement).value || "0");
+      if (amt <= 0n) return;
+      await shieldUnderlying(amt);
+      showEvent(addr);
+    };
+  }
   for (let k = 0; k < n; k++) {
     document.getElementById(`go${k}`)!.onclick = async () => {
       const amt = BigInt((document.getElementById(`amt${k}`) as HTMLInputElement).value || "0");
       if (amt <= 0n) return;
       const s = await provider.getSigner();
-      if (creditsMode) {
+      if (mode === "credits") {
         await (await new Contract(cfg.credits, CREDITS_IFACE, s).convertToFake(addr, k, amt)).wait();
+      } else if (mode === "private") {
+        // approve + deposit over RAILGUN; the minted outcome tokens re-shield to
+        // the user's 0zk balance (Relay Adapt receives them).
+        const tokenAddr = (await evt.outcomeToken(k)) as string;
+        await runCoinsPrivately(railgunHost(), [
+          {
+            to: cfg.underlying as `0x${string}`,
+            data: UNDERLYING_IFACE.encodeFunctionData("approve", [addr, amt]) as `0x${string}`,
+            spends: [],
+            receives: [],
+          },
+          {
+            to: addr as `0x${string}`,
+            data: EVENT_IFACE.encodeFunctionData("deposit", [k, amt]) as `0x${string}`,
+            spends: [{ token: cfg.underlying as `0x${string}`, amount: amt }],
+            receives: [tokenAddr as `0x${string}`],
+          },
+        ]);
       } else {
         const u = new Contract(cfg.underlying, UNDERLYING_IFACE, s);
         await (await u.approve(addr, amt)).wait();
@@ -221,8 +292,24 @@ async function showEvent(addr: string) {
     const red = document.getElementById(`red${k}`);
     if (red) {
       red.onclick = async () => {
-        const s = await provider.getSigner();
-        await (await new Contract(addr, EVENT_IFACE, s).redeem(k)).wait();
+        if (mode === "private") {
+          // unshield the entered amount of the outcome token, redeem (burns the
+          // whole Relay Adapt balance), re-shield the underlying payout.
+          const amt = BigInt((document.getElementById(`amt${k}`) as HTMLInputElement).value || "0");
+          if (amt <= 0n) return;
+          const tokenAddr = (await evt.outcomeToken(k)) as string;
+          await runCoinsPrivately(railgunHost(), [
+            {
+              to: addr as `0x${string}`,
+              data: EVENT_IFACE.encodeFunctionData("redeem", [k]) as `0x${string}`,
+              spends: [{ token: tokenAddr as `0x${string}`, amount: amt }],
+              receives: [cfg.underlying as `0x${string}`],
+            },
+          ]);
+        } else {
+          const s = await provider.getSigner();
+          await (await new Contract(addr, EVENT_IFACE, s).redeem(k)).wait();
+        }
         showEvent(addr);
       };
     }

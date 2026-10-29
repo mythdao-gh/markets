@@ -33,6 +33,15 @@ Prediction-style events where participation is free (credits → fake tokens) or
   the redemption rate, loser no-op).
 - `forge build --sizes` — all implementations ≤ 16 KiB.
 
+## Privacy mode (RAILGUN)
+
+The dApp has three modes: credits (default), real, and **private** — deposits and
+redeems route through deploy-kit's `runCoinsPrivately` (RAILGUN Relay Adapt:
+unshield exact spends → atomic calls → re-shield outputs, so positions live in the
+user's shielded balance). Shield underlying first via the "shield underlying"
+button. Requires a RAILGUN-supported chain and an optional `feeTokenAddress` in
+config for broadcaster submission. Credits interactions stay public by design.
+
 ## dApp
 
 ```
