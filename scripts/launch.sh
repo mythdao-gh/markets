@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FORGE=/opt/homebrew/bin/forge
-PUBLISH=../contract-api/scripts/ipfs-publish.mjs
+PUBLISH=../utils/contract-api/scripts/ipfs-publish.mjs
 
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 ask()  { local var="$1" prompt="$2" default="${3:-}"; local v; read -rp "$prompt${default:+ [$default]}: " v; printf -v "$var" '%s' "${v:-$default}"; }
