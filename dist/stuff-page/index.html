@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markets</title>
+<style>
+:root { color-scheme: light dark; }
+body { font-family: system-ui, sans-serif; line-height: 1.6; max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem; }
+pre { background: rgba(127,127,127,.12); padding: .75rem 1rem; border-radius: 8px; overflow-x: auto; }
+code { font-family: ui-monospace, monospace; }
+h1, h2, h3 { line-height: 1.25; }
+a { color: #2f6feb; }
+</style>
+</head>
+<body>
+<main>
+<h1>Markets — event-outcome tokens on the fakeable base</h1>
+<p>Prediction-style events where participation is free (credits → fake tokens) or staked (real underlying). See `PLAN.md` (implemented) for the normative semantics.</p>
+<h2>Components</h2>
+<p>derivative; the event is the vault and the only real mint/burn path; the underlying's credits registry is the only fake minter.</p>
+<p>block; resolver-only resolution; proportional redemption at the snapshotted rate (real → underlying, fake → credits), loser no-op, zero-winner unwind at par.</p>
+<p>plurality + quorum, slashing/rewards, DEFER escalation, the appeal layer (bond + escalating window/quorum, bounded finality at Lmax). `ResolverStake` (same file) is the real-only stake token (split for EIP-170 headroom: engine 15.2 KB, token 12.3 KB).</p>
+<p>grants, credits ↔ fake conversions, event-only recredit on withdrawal.</p>
+<p>verification anchor (isEvent + beacons + pinned implementations).</p>
+<p>`site/public/config.deployed.json`.</p>
+<ul><li>`src/OutcomeToken.sol` — one per {event, outcome, underlying}; a FakeableERC20</li><li>`src/Event.sol` — holds the pooled underlying; deposits close at the resolution</li><li>`src/Resolver.sol` — the stake-weighted resolution engine: escrowed votes,</li><li>`src/CreditsRegistry.sol` — per-underlying credits ledger: welcome grant, owner</li><li>`src/EventFactory.sol` — beacon-proxied events + outcome tokens; the trustless</li><li>`script/Deploy.s.sol` — full-stack deploy for one underlying; writes</li><li>`site/` — the dApp (credits-first, address-first; explore via factory logs).</li></ul>
+<h2>Gates</h2>
+<p>credits conservation) over 128k+ fuzzed calls.</p>
+<p>→ convert → deposit → stake/vote/conclude/finalize → redeem (fake recredited at the redemption rate, loser no-op).</p>
+<ul><li>`forge test` — 27 tests + 3 system invariants (stake backing, event accounting,</li><li>`cd site &amp;&amp; node e2e/integration.mjs` — full flow on fresh anvil: welcome credits</li><li>`forge build --sizes` — all implementations ≤ 16 KiB.</li></ul>
+<h2>Privacy mode (RAILGUN)</h2>
+<p>The dApp has three modes: credits (default), real, and **private** — deposits and redeems route through deploy-kit's `runCoinsPrivately` (RAILGUN Relay Adapt: unshield exact spends → atomic calls → re-shield outputs, so positions live in the user's shielded balance). Shield underlying first via the &quot;shield underlying&quot; button. Requires a RAILGUN-supported chain and an optional `feeTokenAddress` in config for broadcaster submission. Credits interactions stay public by design.</p>
+<h2>dApp</h2>
+<pre><code>
+cd site &amp;&amp; npm i &amp;&amp; npm run dev
+</code></pre>
+<p>Copy `site/public/config.deployed.json` over `site/public/config.json` after a deploy. The dApp verifies pasted event addresses by reading the ERC1967 beacon slot and checking the implementation against the pinned `trustedEventImpl`, and explores trustlessly via the factory's `EventCreated` logs — no backend.</p>
+</main>
+</body>
+</html>

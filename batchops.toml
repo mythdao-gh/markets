@@ -1,0 +1,16 @@
+# Markets event batch ops — deposit-many / redeem through one packed batch.
+[contract]
+name = "EventBatcher"
+
+[[method]]
+name = "deposit"
+handler = "hook"
+operands = [
+  { name = "outcome", type = "uint8" },
+  { name = "amount", type = "uint256" },
+]
+
+[[method]]
+name = "redeem"
+handler = "hook"
+operands = [{ name = "outcome", type = "uint8" }]
