@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test:e2e": "node e2e/integration.mjs"
+    "test:e2e": "node e2e/integration.mjs && node e2e/flow-integration.mjs"
   },
   "dependencies": {
     "ethers": "6.16.0",
