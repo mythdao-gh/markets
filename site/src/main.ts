@@ -6,6 +6,7 @@
 import { BrowserProvider, Contract, Interface, formatUnits, getAddress, parseUnits } from "ethers";
 import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@gkgo/contract-api/src/private-coin.ts";
 import { bootstrapRailgunSession, type RailgunHost } from "@gkgo/contract-api/src/host-railgun.ts";
+import { renderAdmin, type GovernanceEntry } from "./admin";
 
 interface Config {
   chainId?: number;
@@ -14,6 +15,7 @@ interface Config {
   outcomeBeacon: string;
   trustedEventImpl: string;
   trustedOutcomeImpl: string;
+  governance?: GovernanceEntry[];
   underlying: string;
   resolver: string;
   credits: string;
@@ -92,7 +94,9 @@ function render() {
       <div id="events"></div>
     </div>
     <div id="detail"></div>
+    <div id="admin"></div>
   `);
+  void renderAdmin(document.getElementById("admin")!, cfg, account, account ? provider : null);
   document.getElementById("connect")!.onclick = connect;
   document.getElementById("mode")!.onchange = (e) => {
     mode = (e.target as HTMLSelectElement).value as typeof mode;

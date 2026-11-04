@@ -36,6 +36,14 @@ contract CreditsRegistry is Initializable, ReentrancyGuard {
     error NotRegisteredEvent();
     error InsufficientCredits();
 
+    function owner() external view returns (address) {
+        return _c().owner;
+    }
+
+    function transferOwnership(address newOwner) external onlyOwner {
+        _c().owner = newOwner;
+    }
+
     function _c() internal pure returns (CreditsStorage storage s) {
         bytes32 slot = MarketsSlots.CREDITS_SLOT;
         assembly {

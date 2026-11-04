@@ -8,6 +8,8 @@ import {MarketsSlots} from "./MarketsSlots.sol";
 
 /// ResolverStake — the real-only stake wrapper (fake minting disabled). Kept
 /// separate from the Resolver engine for EIP-170 headroom.
+error NotOwner();
+
 contract ResolverStake is FakeableERC20 {
     function initialize(IERC20 underlying_, string memory name_, string memory symbol_) external initializer {
         __FakeableERC20_init(name_, symbol_, underlying_);
@@ -97,6 +99,16 @@ contract Resolver is Initializable {
     error ChallengeActive();
     error NotConcluded();
     error InvalidAppeal();
+
+    function owner() external view returns (address) {
+        return _rs().owner;
+    }
+
+    function transferOwnership(address newOwner) external {
+        ResolverStorage storage s = _rs();
+        if (msg.sender != s.owner) revert NotOwner();
+        s.owner = newOwner;
+    }
 
     function _rs() internal pure returns (ResolverStorage storage s) {
         bytes32 slot = MarketsSlots.RESOLVER_SLOT;
