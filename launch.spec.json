@@ -1,0 +1,53 @@
+{
+  "name": "markets-site",
+  "gasBudgetWei": "50000000000000000",
+  "params": {
+    "underlying": ""
+  },
+  "deploy": {
+    "forgeScript": "script/Deploy.s.sol",
+    "env": {
+      "UNDERLYING": "${underlying}"
+    }
+  },
+  "configMerge": {
+    "from": "site/public/config.deployed.json",
+    "into": "site/public/config.json"
+  },
+  "buildCommand": "./node_modules/.bin/vite build",
+  "buildCwd": "site",
+  "publishDir": "site/dist",
+  "governance": [
+    {
+      "name": "factory",
+      "configKey": "factory",
+      "kind": "ownable"
+    },
+    {
+      "name": "resolver",
+      "configKey": "resolver",
+      "kind": "ownable"
+    },
+    {
+      "name": "credits",
+      "configKey": "credits",
+      "kind": "ownable"
+    },
+    {
+      "name": "eventBeacon",
+      "configKey": "eventBeacon",
+      "kind": "beacon"
+    },
+    {
+      "name": "outcomeBeacon",
+      "configKey": "outcomeBeacon",
+      "kind": "beacon"
+    }
+  ],
+  "preDeploy": [
+    {
+      "name": "underlying",
+      "artifact": "out/MockERC20.sol/MockERC20.json"
+    }
+  ]
+}

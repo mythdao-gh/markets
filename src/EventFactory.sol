@@ -58,6 +58,10 @@ contract EventFactory is Initializable {
         return _f().owner;
     }
 
+    function transferOwnership(address newOwner) external onlyOwner {
+        _f().owner = newOwner;
+    }
+
     function eventBeacon() external view returns (UpgradeableBeacon) {
         return _f().eventBeacon;
     }
