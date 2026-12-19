@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "ethers": "6.16.0",
-    "@gkgo/contract-api": "file:../../../utils/contract-api"
+    "@mythdao/contract-api": "github:mythdao-gh/eth-utils#62bf7f46730d8123916250e81458468995f516b1&path:/contract-api"
   },
   "devDependencies": {
     "typescript": "5.9.3",

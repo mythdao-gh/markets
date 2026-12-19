@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { JsonRpcProvider, Wallet, Contract, ContractFactory } from "ethers";
-import { executeFlow } from "@gkgo/contract-api";
+import { executeFlow } from "@mythdao/contract-api";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const PORT = 8400 + (process.pid % 180) + 400;

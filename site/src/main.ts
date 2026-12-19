@@ -4,8 +4,8 @@
 // resolves through the configured beacon to the version-pinned trusted
 // implementation (address mode). Inputs are on-chain only; no backend.
 import { BrowserProvider, Contract, Interface, formatUnits, getAddress, parseUnits } from "ethers";
-import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@gkgo/contract-api/src/private-coin.ts";
-import { bootstrapRailgunSession, type RailgunHost } from "@gkgo/contract-api/src/host-railgun.ts";
+import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@mythdao/contract-api/private-coin";
+import { bootstrapRailgunSession, type RailgunHost } from "@mythdao/contract-api/host-railgun";
 import { renderAdmin, type GovernanceEntry } from "./admin";
 
 interface Config {
