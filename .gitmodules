@@ -9,4 +9,4 @@
 	url = https://github.com/OpenZeppelin/openzeppelin-contracts-upgradeable
 [submodule "lib/fakeable"]
 	path = lib/fakeable
-	url = ../fakeable
+	url = https://github.com/mythdao-gh/fakeable
