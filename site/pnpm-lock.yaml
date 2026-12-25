@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@mythdao/contract-api':
-        specifier: github:mythdao-gh/eth-utils#62bf7f46730d8123916250e81458468995f516b1&path:/contract-api
-        version: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/62bf7f46730d8123916250e81458468995f516b1#path:/contract-api(bufferutil@4.2.0)(chai@5.3.3)(ethers@6.16.0(bufferutil@4.2.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)
+        specifier: github:mythdao-gh/eth-utils#1c3f5a4af06113b12175604cd84f32d762c74f5b&path:/contract-api
+        version: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/1c3f5a4af06113b12175604cd84f32d762c74f5b#path:/contract-api(bufferutil@4.2.0)(chai@5.3.3)(ethers@6.16.0(bufferutil@4.2.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)
       ethers:
         specifier: 6.16.0
         version: 6.16.0(bufferutil@4.2.0)(utf-8-validate@5.0.10)
@@ -108,8 +108,8 @@ packages:
   '@ethersproject/web@5.8.0':
     resolution: {integrity: sha512-j7+Ksi/9KfGviws6Qtf9Q7KCqRhpwrYKQPs+JBA/rKVFF/yaWLHJEH3zfVP2plVu+eys0d2DlFmhoQJayFewcw==}
 
-  '@mythdao/contract-api@https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/62bf7f46730d8123916250e81458468995f516b1#path:/contract-api':
-    resolution: {gitHosted: true, integrity: sha512-CzZM8s2TUhRVUWBeJAsaPy/9ElHauZOd76uLTQc25ls7l32+CrMwiNbXvmYArQHoC8JAJ1B4RgOuci1kIkF8kA==, path: /contract-api, tarball: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/62bf7f46730d8123916250e81458468995f516b1}
+  '@mythdao/contract-api@https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/1c3f5a4af06113b12175604cd84f32d762c74f5b#path:/contract-api':
+    resolution: {gitHosted: true, integrity: sha512-uqJz8bg7IWBc/PnKbvXZrqQ8wnHnsp6LuR6c57OmfrWsaLFm0vVoJnmH8MryCLL3JGJbWkvbOUMNgAJXX8xvGA==, path: /contract-api, tarball: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/1c3f5a4af06113b12175604cd84f32d762c74f5b}
     version: 0.0.1
     peerDependencies:
       '@railgun-community/waku-broadcaster-client-web': ^10.0.1
@@ -128,7 +128,7 @@ packages:
         optional: true
 
   '@mythdao/flow-encoding@https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/5e5c1f352a177253557eec97ee4f8951301b575f#path:/encoding':
-    resolution: {gitHosted: true, path: /encoding, tarball: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/5e5c1f352a177253557eec97ee4f8951301b575f}
+    resolution: {gitHosted: true, integrity: sha512-s7aNwhHrc/xxWFcShpT6XxTYtALY6kMAEHNCQau536GyYzG7MBeqf4TEtRF3nic7TNUQBwp3lbf4onI1UMCuvQ==, path: /encoding, tarball: https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/5e5c1f352a177253557eec97ee4f8951301b575f}
     version: 0.0.1
 
   '@napi-rs/wasm-runtime@1.2.6':
@@ -2060,7 +2060,7 @@ snapshots:
       '@ethersproject/properties': 5.8.0
       '@ethersproject/strings': 5.8.0
 
-  '@mythdao/contract-api@https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/62bf7f46730d8123916250e81458468995f516b1#path:/contract-api(bufferutil@4.2.0)(chai@5.3.3)(ethers@6.16.0(bufferutil@4.2.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)':
+  '@mythdao/contract-api@https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/1c3f5a4af06113b12175604cd84f32d762c74f5b#path:/contract-api(bufferutil@4.2.0)(chai@5.3.3)(ethers@6.16.0(bufferutil@4.2.0)(utf-8-validate@5.0.10))(utf-8-validate@5.0.10)':
     dependencies:
       '@mythdao/flow-encoding': https://codeload.github.com/mythdao-gh/eth-utils/tar.gz/5e5c1f352a177253557eec97ee4f8951301b575f#path:/encoding(bufferutil@4.2.0)(utf-8-validate@5.0.10)
       '@railgun-community/engine': 9.9.1(bufferutil@4.2.0)(chai@5.3.3)(utf-8-validate@5.0.10)
