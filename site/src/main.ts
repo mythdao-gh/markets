@@ -7,6 +7,7 @@ import { BrowserProvider, Contract, Interface, formatUnits, getAddress, parseUni
 import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@mythdao/contract-api/private-coin";
 import { bootstrapRailgunSession, type RailgunHost } from "@mythdao/contract-api/host-railgun";
 import { renderAdmin, type GovernanceEntry } from "./admin";
+import { renderFutarchy } from "./futarchy";
 
 interface Config {
   chainId?: number;
@@ -22,6 +23,7 @@ interface Config {
   stakeToken?: string;
   feeTokenAddress?: string | null;
   rpcUrl?: string;
+  futarchy?: string[];
 }
 
 const ERC1967_BEACON_SLOT = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50";
@@ -49,6 +51,7 @@ const UNDERLYING_IFACE = new Interface([
   "function approve(address spender, uint256 amount) returns (bool)",
   "function decimals() view returns (uint8)",
 ]);
+const FUTARCHY_IFACE = new Interface(["function decide() returns (bool)", "function execute()"]);
 const FACTORY_IFACE = new Interface(["event EventCreated(address indexed event_, address indexed underlying, uint8 outcomes, uint256 resolutionBlock, string metadataURI)"]);
 
 declare global {
@@ -94,8 +97,16 @@ function render() {
       <div id="events"></div>
     </div>
     <div id="detail"></div>
+    <div id="futarchy"></div>
     <div id="admin"></div>
   `);
+  void renderFutarchy(
+    document.getElementById("futarchy")!,
+    cfg,
+    account,
+    account ? provider : null,
+    futarchyAct,
+  );
   void renderAdmin(document.getElementById("admin")!, cfg, account, account ? provider : null);
   document.getElementById("connect")!.onclick = connect;
   document.getElementById("mode")!.onchange = (e) => {
@@ -205,6 +216,22 @@ async function shieldUnderlying(amount: bigint) {
   const u = new Contract(cfg.underlying, UNDERLYING_IFACE, s);
   await (await u.approve(sh.to, amount)).wait();
   await (await s.sendTransaction({ to: sh.to, data: sh.data })).wait();
+}
+
+/// Decide or execute a futarchy decision (both are permissionless once the
+/// decision's resolution block has passed).
+async function futarchyAct(addr: string, act: "decide" | "execute") {
+  if (!account) await connect();
+  const s = await provider.getSigner();
+  const c = new Contract(addr, FUTARCHY_IFACE, s);
+  try {
+    const tx = act === "decide" ? await c.decide() : await c.execute();
+    await tx.wait();
+  } catch (e) {
+    status(act + " failed: " + (e instanceof Error ? e.message.slice(0, 120) : String(e)));
+    return;
+  }
+  render();
 }
 
 async function showEvent(addr: string) {
