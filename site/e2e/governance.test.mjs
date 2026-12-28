@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { JsonRpcProvider, Wallet, Contract, ContractFactory } from "ethers";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 const PORT = 8400 + (process.pid % 180) + 1300;
 const RPC = `http://127.0.0.1:${PORT}`;
@@ -20,9 +21,18 @@ try {
   for (let i = 0; i < 50; i++) {
     try { await new JsonRpcProvider(RPC).getBlockNumber(); break; } catch { await sleep(200); }
   }
-  // autonomous launch: mnemonic in env, no prompts
-  execFileSync("node", ["../utils/launch/src/cli.js", "launch.spec.json", "--rpc", RPC], {
-    cwd: new URL("..", import.meta.url).pathname.replace(/\/site\/$/, "/"),
+  // autonomous launch: mnemonic in env, no prompts.
+  // The launcher lives in eth-utils, which is a sibling directory (`../utils`)
+  // in the eth superproject but not in a standalone markets worktree — resolve
+  // it from UTILS_DIR or `../utils`, and fail loudly if neither has it.
+  const marketsRoot = new URL("..", import.meta.url).pathname.replace(/\/site\/$/, "/");
+  const candidates = [process.env.UTILS_DIR, `${marketsRoot}../utils`].filter(Boolean);
+  const utilsDir = candidates.find((d) => existsSync(`${d}/launch/src/cli.js`));
+  if (!utilsDir) {
+    throw new Error(`launch CLI not found; set UTILS_DIR (checked: ${candidates.join(", ")})`);
+  }
+  execFileSync("node", [`${utilsDir}/launch/src/cli.js`, "launch.spec.json", "--rpc", RPC], {
+    cwd: marketsRoot,
     env: { ...process.env, DEPLOY_MNEMONIC: "test test test test test test test test test test test junk" },
     stdio: ["ignore", "pipe", "inherit"],
   });

@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "test:e2e": "node e2e/integration.mjs && node e2e/flow-integration.mjs",
-    "test:governance": "node site/e2e/governance.test.mjs",
+    "test:governance": "node e2e/governance.test.mjs",
     "test:futarchy": "node e2e/futarchy.test.mjs",
     "test:governed-read": "node --experimental-strip-types --test e2e/governed-read.test.mjs"
   },
