@@ -6,7 +6,7 @@
     "via": "anvil_setBalance",
     "balance": "1000000000000000000"
   },
-  "cid": "bafybeif3dd3odwmlnhgw5guanrcep5wm56y2tomznh2axrr5x5entq3ewy",
+  "cid": "bafybeia67ebi7x35ksolof74gppawtsdzeb5ujwo6otxlllklzoru5c4em",
   "governance": [
     {
       "name": "beacon",
@@ -57,5 +57,5 @@
     }
   ],
   "config": "/Users/grahamkelly/Code/firestorm/eth/markets/site/public/config.json",
-  "at": "2026-12-28T03:34:35.969Z"
+  "at": "2026-12-28T06:28:51.045Z"
 }

@@ -10,3 +10,6 @@
 [submodule "lib/fakeable"]
 	path = lib/fakeable
 	url = https://github.com/mythdao-gh/fakeable
+[submodule "lib/governance"]
+	path = lib/governance
+	url = https://github.com/mythdao-gh/governance
