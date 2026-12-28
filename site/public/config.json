@@ -8,7 +8,7 @@
   "resolver": "0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1",
   "credits": "0x68B1D87F95878fE05B998F19b66F4baba5De1aed",
   "feeTokenAddress": null,
-  "rpcUrl": "http://127.0.0.1:10006",
+  "rpcUrl": "http://127.0.0.1:10141",
   "chainId": 31337,
   "stakeToken": "0x0B306BF915C4d645ff596e518fAf3F9669b97016",
   "governance": [
