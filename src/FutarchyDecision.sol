@@ -48,11 +48,12 @@ contract FutarchyDecision {
         address target; // the call to make when the decision passes
         uint256 value;
         bytes data;
+        bytes32 payloadHash; // G-3: keccak256(abi.encode(calls)) of the GovernanceExecutor batch it authorizes; 0 = unbound
     }
 
     Config public config;
     Status public status;
-    bool public passed;
+    bool internal passedFlag;
     bool public executed;
 
     /// @notice Odds at decision time (numerator/denominator per market).
@@ -112,20 +113,31 @@ contract FutarchyDecision {
         }
 
         // passGood/passTotal > failGood/failTotal  ⇔  passGood*failTotal > failGood*passTotal
-        passed = passGood * failTotal > failGood * passTotal;
+        passedFlag = passGood * failTotal > failGood * passTotal;
         status = Status.Decided;
-        emit Decided(passed, passGood, passTotal, failGood, failTotal);
-        return passed;
+        emit Decided(passedFlag, passGood, passTotal, failGood, failTotal);
+        return passedFlag;
     }
 
     /// @notice Perform the configured call exactly once, only after a pass.
     function execute() external {
-        if (status != Status.Decided || !passed) revert NotPassed();
+        if (status != Status.Decided || !passedFlag) revert NotPassed();
         if (executed) revert AlreadyExecuted();
         executed = true;
         (bool ok,) = config.target.call{value: config.value}(config.data);
         if (!ok) revert ExecutionFailed();
         emit Executed(config.target, config.value, config.data);
+    }
+
+    /// @notice The batch hash this decision authorizes (0 = unbound). A
+    ///         `GovernanceExecutor` compares it against its proposal's calls.
+    function payloadHash() external view returns (bytes32) {
+        return config.payloadHash;
+    }
+
+    /// @notice The verdict (false before a decision is made or on fail/undecided).
+    function passed() external view returns (bool) {
+        return status == Status.Decided && passedFlag;
     }
 
     /// @notice Owner is informational only: the decision is final once made and

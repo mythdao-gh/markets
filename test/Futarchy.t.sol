@@ -9,6 +9,8 @@ import {Event} from "../src/Event.sol";
 import {OutcomeToken} from "../src/OutcomeToken.sol";
 import {FutarchyDecision} from "../src/FutarchyDecision.sol";
 import {FutarchyFactory} from "../src/FutarchyFactory.sol";
+import {GovernanceExecutor} from "governance/GovernanceExecutor.sol";
+import {Committee} from "governance/Committee.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockCredits} from "./mocks/MockCredits.sol";
 
@@ -74,7 +76,8 @@ contract FutarchyTest is Test {
             value: value,
             data: data,
             passMetadataURI: "pass",
-            failMetadataURI: "fail"
+            failMetadataURI: "fail",
+            payloadHash: bytes32(0)
         });
         address dec = ffactory.create(p);
         d = FutarchyDecision(payable(dec));
@@ -270,5 +273,239 @@ contract FutarchyTest is Test {
         assertEq(uint8(passEvent.outcomeCount()), 2);
         assertEq(uint8(failEvent.outcomeCount()), 2);
         assertEq(d.ownerOf(), address(this));
+    }
+}
+
+/// G-3: the futarchy elects a committee and the committee sends transactions.
+/// End to end with no privileged key: the passed decision (two conditional
+/// markets) releases a GovernanceExecutor batch that calls setRoster; the
+/// elected members then sign and execute a transaction.
+contract FutarchyElectsCommitteeTest is Test {
+    UpgradeableBeacon eventBeacon;
+    UpgradeableBeacon outcomeBeacon;
+    EventFactory factory;
+    FutarchyFactory ffactory;
+    GovernanceExecutor exec;
+    MockERC20 underlying;
+    MockCredits credits;
+    CounterTarget counter;
+    Committee committee;
+
+    uint256 constant RB = 1000;
+    address burner = address(0xB0B);
+    uint256 pk1 = 0x1111;
+    uint256 pk2 = 0x2222;
+    address m1;
+    address m2;
+    address alice = makeAddr("alice");
+    address bob = makeAddr("bob");
+
+    function setUp() public {
+        m1 = vm.addr(pk1);
+        m2 = vm.addr(pk2);
+        underlying = new MockERC20();
+        credits = new MockCredits();
+        eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
+        outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
+        factory = new EventFactory();
+        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        factory.setResolverFor(address(underlying), makeAddr("resolver"));
+        factory.setCreditsFor(address(underlying), address(credits));
+        ffactory = new FutarchyFactory(factory);
+        exec = new GovernanceExecutor();
+        counter = new CounterTarget();
+        // Bootstrap committee: a burner holds all weight, so only the futarchy's
+        // setRoster can make the committee real.
+        Committee.Member[] memory boot = new Committee.Member[](1);
+        boot[0] = Committee.Member(burner, 10_000);
+        committee = new Committee(address(exec), boot, 5000);
+    }
+
+    function _deposit(Event e, uint8 k, address who, uint256 amount) internal {
+        vm.prank(who);
+        underlying.approve(address(e), type(uint256).max);
+        vm.prank(who);
+        e.deposit(k, amount);
+    }
+
+    function testPassedDecisionElectsCommitteeAndCommitteeSendsATx() public {
+        underlying.mint(alice, 1_000_000);
+        underlying.mint(bob, 1_000_000);
+
+        // the batch the futarchy authorizes: elect m1(60%) + m2(40%), threshold 6000
+        Committee.Member[] memory roster = new Committee.Member[](2);
+        roster[0] = Committee.Member(m1, 6000);
+        roster[1] = Committee.Member(m2, 4000);
+        GovernanceExecutor.Call[] memory cs = new GovernanceExecutor.Call[](1);
+        cs[0] = GovernanceExecutor.Call(
+            address(committee), 0, abi.encodeCall(Committee.setRoster, (roster, uint16(6000)))
+        );
+        bytes32 payload = keccak256(abi.encode(cs));
+
+        // create the decision whose payloadHash binds this exact batch
+        FutarchyFactory.Params memory p = FutarchyFactory.Params({
+            underlying: IERC20(address(underlying)),
+            resolutionBlock: uint64(RB),
+            minPool: 100,
+            target: address(0),
+            value: 0,
+            data: "",
+            passMetadataURI: "pass",
+            failMetadataURI: "fail",
+            payloadHash: payload
+        });
+        FutarchyDecision decision = FutarchyDecision(payable(ffactory.create(p)));
+        (address passE, address failE) = _eventsOf(address(decision));
+        Event passEvent = Event(passE);
+        Event failEvent = Event(failE);
+
+        // propose the batch with the decision as its decider
+        bytes32 id = exec.propose(address(decision), cs);
+
+        // shape the markets: pass 80% good, fail 30% good -> pass
+        _deposit(passEvent, 0, alice, 800);
+        _deposit(passEvent, 1, bob, 200);
+        _deposit(failEvent, 0, alice, 300);
+        _deposit(failEvent, 1, bob, 700);
+
+        // before the markets decide: record reads passed()==false
+        vm.roll(RB + 1);
+        exec.record(id);
+        assertFalse(exec.passedOf(id));
+
+        // decide
+        assertTrue(decision.decide());
+        exec.record(id);
+        assertTrue(exec.passedOf(id));
+
+        // the batch runs: roster elected
+        vm.prank(makeAddr("relayer"));
+        exec.execute(id);
+        assertEq(committee.memberWeight(m1), 6000);
+        assertEq(committee.memberWeight(m2), 4000);
+        assertEq(committee.thresholdBps(), 6000);
+
+        // the elected committee sends a transaction via weighted signatures
+        address[] memory targets = new address[](1);
+        uint256[] memory values = new uint256[](1);
+        bytes[] memory datas = new bytes[](1);
+        targets[0] = address(counter);
+        values[0] = 0;
+        datas[0] = abi.encodeCall(CounterTarget.bump, ());
+        bytes32 callsHash = keccak256(abi.encode(targets, values, datas));
+        bytes32 structHash = keccak256(abi.encode(
+            keccak256("CommitteeTx(address committee,uint256 chainId,uint256 nonce,bytes32 callsHash)"),
+            address(committee), block.chainid, committee.nonce(), callsHash
+        ));
+        bytes32 domain = keccak256(abi.encode(
+            keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+            keccak256("mythdao.committee"), keccak256("1"), block.chainid, address(committee)
+        ));
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domain, structHash));
+        Committee.Signed[] memory sigs = new Committee.Signed[](2);
+        sigs[0] = Committee.Signed(m1, _sig(pk1, digest));
+        sigs[1] = Committee.Signed(m2, _sig(pk2, digest));
+        vm.prank(makeAddr("relayer2"));
+        committee.execute(targets, values, datas, sigs);
+        assertEq(counter.n(), 1);
+
+        // a heavier tampered batch is refused: a wrong callsHash has no valid sigs
+        datas[0] = abi.encodeCall(CounterTarget.bumpTwice, ());
+        vm.expectRevert(abi.encodeWithSelector(Committee.NotEnoughWeight.selector, 0, uint16(6000)));
+        committee.execute(targets, values, datas, sigs);
+        assertEq(counter.n(), 1);
+    }
+
+    function testAPayloadMismatchIsRefused() public {
+        underlying.mint(alice, 100_000);
+        underlying.mint(bob, 100_000);
+        GovernanceExecutor.Call[] memory cs = new GovernanceExecutor.Call[](1);
+        cs[0] = GovernanceExecutor.Call(address(counter), 0, abi.encodeCall(CounterTarget.bump, ()));
+        // the decision authorizes a *different* batch hash
+        FutarchyFactory.Params memory p = FutarchyFactory.Params({
+            underlying: IERC20(address(underlying)),
+            resolutionBlock: uint64(RB),
+            minPool: 100,
+            target: address(0),
+            value: 0,
+            data: "",
+            passMetadataURI: "pass",
+            failMetadataURI: "fail",
+            payloadHash: keccak256("some other batch")
+        });
+        FutarchyDecision decision = FutarchyDecision(payable(ffactory.create(p)));
+        (address passE, address failE) = _eventsOf(address(decision));
+        Event passEvent = Event(passE);
+        Event failEvent = Event(failE);
+        bytes32 id = exec.propose(address(decision), cs);
+        _deposit(passEvent, 0, alice, 800);
+        _deposit(passEvent, 1, bob, 200);
+        _deposit(failEvent, 0, alice, 300);
+        _deposit(failEvent, 1, bob, 700);
+        vm.roll(RB + 1);
+        assertTrue(decision.decide());
+        vm.expectRevert();
+        exec.record(id);
+    }
+
+    function testRevertWhenDecisionFailsToElect() public {
+        underlying.mint(alice, 100_000);
+        underlying.mint(bob, 100_000);
+        Committee.Member[] memory roster = new Committee.Member[](1);
+        roster[0] = Committee.Member(m1, 10_000);
+        GovernanceExecutor.Call[] memory cs = new GovernanceExecutor.Call[](1);
+        cs[0] = GovernanceExecutor.Call(
+            address(committee), 0, abi.encodeCall(Committee.setRoster, (roster, uint16(5000)))
+        );
+        FutarchyFactory.Params memory p = FutarchyFactory.Params({
+            underlying: IERC20(address(underlying)),
+            resolutionBlock: uint64(RB),
+            minPool: 100,
+            target: address(0),
+            value: 0,
+            data: "",
+            passMetadataURI: "pass",
+            failMetadataURI: "fail",
+            payloadHash: keccak256(abi.encode(cs))
+        });
+        FutarchyDecision decision = FutarchyDecision(payable(ffactory.create(p)));
+        (address passE, address failE) = _eventsOf(address(decision));
+        Event passEvent = Event(passE);
+        Event failEvent = Event(failE);
+        bytes32 id = exec.propose(address(decision), cs);
+        // pass market 30% good, fail market 80% good -> fail
+        _deposit(passEvent, 0, alice, 300);
+        _deposit(passEvent, 1, bob, 700);
+        _deposit(failEvent, 0, alice, 800);
+        _deposit(failEvent, 1, bob, 200);
+        vm.roll(RB + 1);
+        assertFalse(decision.decide());
+        exec.record(id);
+        vm.expectRevert(abi.encodeWithSelector(GovernanceExecutor.NotPassed.selector, id));
+        exec.execute(id);
+        // the roster was never changed
+        assertEq(committee.memberWeight(m1), 0);
+        assertEq(committee.memberWeight(burner), 10_000);
+    }
+
+    function _sig(uint256 pk, bytes32 d) internal pure returns (bytes memory) {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, d);
+        return abi.encodePacked(r, s, v);
+    }
+
+    function _eventsOf(address dec) internal view returns (address passE, address failE) {
+        (bool ok, bytes memory ret) = dec.staticcall(abi.encodeWithSignature("config()"));
+        require(ok && ret.length >= 64, "config()");
+        (passE, failE) = abi.decode(ret, (address, address));
+    }
+}
+
+contract CounterTarget {
+    uint256 public n;
+    function bump() external {
+        n++;
+    }
+    function bumpTwice() external {
+        n += 2;
     }
 }

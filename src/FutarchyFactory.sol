@@ -35,6 +35,7 @@ contract FutarchyFactory {
         bytes data;
         string passMetadataURI;
         string failMetadataURI;
+        bytes32 payloadHash; // G-3: the GovernanceExecutor batch this decision authorizes (0 = unbound)
     }
 
     /// @notice Create a decision: two 2-outcome Events ("GOOD"/"BAD" each) plus the
@@ -58,7 +59,8 @@ contract FutarchyFactory {
                     minPool: p.minPool,
                     target: p.target,
                     value: p.value,
-                    data: p.data
+                    data: p.data,
+                    payloadHash: p.payloadHash
                 }),
                 msg.sender
             )

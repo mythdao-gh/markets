@@ -4,4 +4,5 @@ out = "out"
 libs = ["lib"]
 via_ir = true
 fs_permissions = [{ access = "read-write", path = "./"}]
-remappings = ["@gkgo-auth/=lib/fakeable/lib/utils/auth/src/"]
+remappings = ["@gkgo-auth/=lib/fakeable/lib/utils/auth/src/", "governance/=../utils/governance/src/"]
+allow_paths = ["../utils/governance"]
