@@ -6,6 +6,8 @@ import {FakeableERC20} from "fakeable/FakeableERC20.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {MarketsSlots} from "./MarketsSlots.sol";
 import {SignedVote} from "./SignedVote.sol";
+import {EscrowCore} from "escrow/escrow/EscrowCore.sol";
+import {EscrowTerms, EscrowState, SenderPolicy} from "escrow/escrow/IEscrow.sol";
 
 /// ResolverStake — the real-only stake wrapper (fake minting disabled). Kept
 /// separate from the Resolver engine for EIP-170 headroom.
@@ -39,7 +41,7 @@ interface IEvent {
 /// the winners' pro-rata shares of the remainder. Claims never exceed escrowed +
 /// slashed stake. A burned appeal bond simply stays in the contract (unclaimable
 /// float).
-contract Resolver is Initializable {
+contract Resolver is Initializable, EscrowCore {
     uint8 internal constant DEFER = type(uint8).max;
 
     enum RoundStatus {
@@ -83,7 +85,9 @@ contract Resolver is Initializable {
         mapping(bytes32 => Round) rounds;
         mapping(bytes32 => mapping(uint8 => uint256)) tally; // choice => stake (255 = DEFER)
         mapping(bytes32 => mapping(address => uint8)) choiceOf;
-        mapping(bytes32 => mapping(address => uint256)) escrowOf;
+        mapping(bytes32 => mapping(address => uint256)) escrowOf; // kept for reads (legacy view)
+        mapping(bytes32 => mapping(address => bytes32)) escrowIdOf; // current stake escrow id
+        mapping(bytes32 => mapping(address => uint256)) voteSeq; // re-vote escrow sequence
         mapping(address => bytes32) latestRound; // event => roundId
         mapping(address => mapping(bytes32 => uint8)) authState; // signed-vote nonces
     }
@@ -112,6 +116,47 @@ contract Resolver is Initializable {
         ResolverStorage storage s = _rs();
         if (msg.sender != s.owner) revert NotOwner();
         s.owner = newOwner;
+    }
+
+    /// @dev ERC-7201 namespace: mythdao.escrow.markets.resolver.v1
+    function _escrowNamespace() internal pure override returns (string memory) {
+        return "mythdao.escrow.markets.resolver.v1";
+    }
+
+    /// @dev The stake escrow id for (rid, voter, seq).
+    function _escrowId(bytes32 rid, address voter, uint256 seq) internal pure returns (bytes32) {
+        return keccak256(abi.encode(rid, voter, seq));
+    }
+
+    /// @dev Open the stake escrow for (rid, voter) — the record of the stake.
+    function _openStakeEscrow(bytes32 rid, address voter, uint256 stake) internal {
+        ResolverStorage storage s = _rs();
+        uint256 seq = ++s.voteSeq[rid][voter];
+        bytes32 id = _escrowId(rid, voter, seq);
+        s.escrowIdOf[rid][voter] = id;
+        _open(
+            id,
+            EscrowTerms({
+                token: address(s.stakeToken),
+                payee: address(this),
+                condition: address(0),
+                deadline: 0,
+                partialDraw: false,
+                spender: address(0)
+            }),
+            voter,
+            stake,
+            hex""
+        );
+    }
+
+    /// @dev Settle the current stake escrow for (rid, voter).
+    function _settleStakeEscrow(bytes32 rid, address voter) internal {
+        ResolverStorage storage s = _rs();
+        bytes32 id = s.escrowIdOf[rid][voter];
+        if (id != bytes32(0) && _escrowState(id).status == 1) {
+            _settle(id, hex"");
+        }
     }
 
     function _rs() internal pure returns (ResolverStorage storage s) {
@@ -229,9 +274,15 @@ contract Resolver is Initializable {
             s.tally[rid][s.choiceOf[rid][msg.sender]] -= oldStake;
             r.totalVoted -= oldStake;
         }
+        if (oldStake != 0) {
+            // the previous stake escrow is settled back into this contract's
+            // balance (its payee is the resolver), then a fresh one opens
+            _settleStakeEscrow(rid, msg.sender);
+        }
         if (stake != 0) {
-            // escrowed via allowance (approve the resolver once)
-            require(s.stakeToken.transferFrom(msg.sender, address(this), stake), "escrow failed");
+            // the stake is escrowed via the escrow protocol (payer must have
+            // approved the resolver once)
+            _openStakeEscrow(rid, msg.sender, stake);
             s.tally[rid][choice] += stake;
             r.totalVoted += stake;
         }
@@ -267,8 +318,11 @@ contract Resolver is Initializable {
             s.tally[rid][s.choiceOf[rid][from]] -= oldStake;
             r.totalVoted -= oldStake;
         }
+        if (oldStake != 0) {
+            _settleStakeEscrow(rid, from);
+        }
         if (stake != 0) {
-            require(s.stakeToken.transferFrom(from, address(this), stake), "escrow failed");
+            _openStakeEscrow(rid, from, stake);
             s.tally[rid][choice] += stake;
             r.totalVoted += stake;
         }
@@ -404,6 +458,11 @@ contract Resolver is Initializable {
 
         uint256 stake = s.escrowOf[rid][voter];
         if (stake != 0) {
+            // release the stake from its escrow back to this contract (the
+            // escrow's payee) so the payout math below can pay the winner
+            _settleStakeEscrow(rid, voter);
+            // the escrow's amount is the stake (the token is `stakeToken`)
+            require(stake == _stakeEscrowed(rid, voter), "stake escrow drift");
             s.escrowOf[rid][voter] = 0;
             uint8 c = s.choiceOf[rid][voter];
             if (r.winner == DEFER || c == DEFER) {
@@ -428,6 +487,14 @@ contract Resolver is Initializable {
 
         require(payout != 0, "nothing to claim");
         require(s.stakeToken.transfer(to, payout), "payout failed"); // contract pays out escrow
+    }
+
+    /// @dev The amount the current stake escrow holds for (rid, voter).
+    function _stakeEscrowed(bytes32 rid, address voter) internal view returns (uint256) {
+        ResolverStorage storage s = _rs();
+        bytes32 id = s.escrowIdOf[rid][voter];
+        if (id == bytes32(0)) return 0;
+        return _escrowState(id).amount;
     }
 
     uint256[50] private __resolverGap;

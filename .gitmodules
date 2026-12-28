@@ -13,3 +13,6 @@
 [submodule "lib/governance"]
 	path = lib/governance
 	url = https://github.com/mythdao-gh/governance
+[submodule "lib/escrow"]
+	path = lib/escrow
+	url = https://github.com/mythdao-gh/escrow

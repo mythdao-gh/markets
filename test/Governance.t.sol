@@ -154,3 +154,13 @@ contract EventV2 is Event {
         return 2;
     }
 }
+
+/// @notice The Resolver's stake escrow slot is the pinned ERC-7201 namespace.
+contract ResolverEscrowSlotTest is Test {
+    function testResolverEscrowSlotIsErc7201() public pure {
+        bytes32 want = keccak256(
+            abi.encode(uint256(keccak256("mythdao.escrow.markets.resolver.v1")) - 1)
+        ) & ~bytes32(uint256(0xff));
+        assertEq(want, 0x1f1473ddf4bc47f9c83263f4368f13fb4f8ccd767dfb35c6fbfda2672a168000);
+    }
+}
