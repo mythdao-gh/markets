@@ -6,6 +6,7 @@ import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/Reentrancy
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {OutcomeToken} from "./OutcomeToken.sol";
 import {MarketsSlots} from "./MarketsSlots.sol";
+import {SignedVote} from "./SignedVote.sol";
 
 interface ICreditsRegistry {
     function grantFor(address user, uint256 amount) external;
@@ -38,12 +39,16 @@ contract Event is Initializable, ReentrancyGuard {
         // Redemption rate snapshot (pay = amount * rateNum / rateDen), set at resolve.
         uint256 rateNum;
         uint256 rateDen;
+        // signed-vote nonces (G-2): authorizer => nonce => 0/1/2
+        mapping(address => mapping(bytes32 => uint8)) authState;
     }
 
     event Deposited(address indexed user, uint8 outcome, uint256 amount);
     event Resolved(uint8 winner, uint256 rateNum, uint256 rateDen);
     event Unwound();
     event Redeemed(address indexed user, uint8 outcome, uint256 realPaid, uint256 creditsPaid);
+    event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce);
+    event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce);
 
     error NotResolver();
     error DepositsClosed();
@@ -139,6 +144,47 @@ contract Event is Initializable, ReentrancyGuard {
         uint256 received = s.underlying.balanceOf(address(this)) - before; // FoT-safe
         s.tokens[k].eventMintReal(msg.sender, received);
         emit Deposited(msg.sender, k, received);
+    }
+
+    /// @notice Relayed deposit: `from` signed an EIP-712 `DepositAuth`; anyone
+    ///         (a relayer) sends this tx and the deposit is credited to `from`.
+    ///         `from` must have approved the event for `amount` (the approval is
+    ///         the one-time step; the per-deposit signature is the vote).
+    function depositBySig(
+        uint8 k, uint256 amount, address from, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes calldata sig
+    ) external nonReentrant {
+        EventStorage storage s = _ev();
+        if (s.status != Status.Open || block.number >= s.resolutionBlock) revert DepositsClosed();
+        if (k >= s.outcomeCount) revert BadOutcome();
+        SignedVote.consume(
+            s.authState,
+            from,
+            SignedVote.depositDigest(
+                SignedVote.domainSeparator("mythdao.markets.Event", "1", block.chainid, address(this)),
+                SignedVote.DepositAuth({outcome: k, amount: amount, validAfter: validAfter, validBefore: validBefore, nonce: nonce})
+            ),
+            validAfter,
+            validBefore,
+            nonce,
+            sig
+        );
+        emit AuthorizationUsed(from, nonce);
+        uint256 before = s.underlying.balanceOf(address(this));
+        require(s.underlying.transferFrom(from, address(this), amount), "transfer failed");
+        uint256 received = s.underlying.balanceOf(address(this)) - before;
+        s.tokens[k].eventMintReal(from, received);
+        emit Deposited(from, k, received);
+    }
+
+    /// @notice Cancel a signed-deposit nonce permanently (authorizer only).
+    function cancelAuthorization(bytes32 nonce) external {
+        SignedVote.cancel(_ev().authState, msg.sender, nonce);
+        emit AuthorizationCanceled(msg.sender, nonce);
+    }
+
+    /// @notice Nonce state of a signed authorization (0 unused, 1 used, 2 canceled).
+    function authorizationState(address authorizer, bytes32 nonce) external view returns (uint8) {
+        return _ev().authState[authorizer][nonce];
     }
 
     // ── resolution (resolver-only, once) ────────────────────────────────────

@@ -5,6 +5,7 @@ import {Initializable} from "openzeppelin-contracts-upgradeable/contracts/proxy/
 import {FakeableERC20} from "fakeable/FakeableERC20.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {MarketsSlots} from "./MarketsSlots.sol";
+import {SignedVote} from "./SignedVote.sol";
 
 /// ResolverStake — the real-only stake wrapper (fake minting disabled). Kept
 /// separate from the Resolver engine for EIP-170 headroom.
@@ -84,6 +85,7 @@ contract Resolver is Initializable {
         mapping(bytes32 => mapping(address => uint8)) choiceOf;
         mapping(bytes32 => mapping(address => uint256)) escrowOf;
         mapping(address => bytes32) latestRound; // event => roundId
+        mapping(address => mapping(bytes32 => uint8)) authState; // signed-vote nonces
     }
 
     event RoundOpened(bytes32 indexed roundId, address indexed event_, uint8 level, uint64 window);
@@ -92,6 +94,8 @@ contract Resolver is Initializable {
     event Appealed(bytes32 indexed priorRound, bytes32 indexed newRound, address appellant);
     event Finalized(bytes32 indexed roundId, address indexed event_, uint8 winner);
     event Claimed(bytes32 indexed roundId, address indexed voter, uint256 payout);
+    event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce);
+    event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce);
 
     error RoundNotOpen();
     error VotingActive();
@@ -236,6 +240,54 @@ contract Resolver is Initializable {
         emit Voted(rid, msg.sender, choice, stake);
     }
 
+    /// @notice Relayed vote: `from` signed an EIP-712 `VoteAuth`; anyone sends
+    ///         the tx. `from` must have approved the resolver for `stake`.
+    function voteBySig(
+        bytes32 rid, uint8 choice, uint256 stake, address from, uint256 validAfter, uint256 validBefore, bytes32 nonce, bytes calldata sig
+    ) external {
+        ResolverStorage storage s = _rs();
+        Round storage r = s.rounds[rid];
+        if (r.status != RoundStatus.Voting || block.number >= r.startBlock + r.window) revert RoundNotOpen();
+        if (choice != DEFER && choice >= IEvent(r.event_).outcomeCount()) revert BadChoice();
+        SignedVote.consume(
+            s.authState,
+            from,
+            SignedVote.voteDigest(
+                SignedVote.domainSeparator("mythdao.markets.Resolver", "1", block.chainid, address(this)),
+                SignedVote.VoteAuth({roundId: rid, choice: choice, stake: stake, validAfter: validAfter, validBefore: validBefore, nonce: nonce})
+            ),
+            validAfter,
+            validBefore,
+            nonce,
+            sig
+        );
+        emit AuthorizationUsed(from, nonce);
+        uint256 oldStake = s.escrowOf[rid][from];
+        if (oldStake != 0) {
+            s.tally[rid][s.choiceOf[rid][from]] -= oldStake;
+            r.totalVoted -= oldStake;
+        }
+        if (stake != 0) {
+            require(s.stakeToken.transferFrom(from, address(this), stake), "escrow failed");
+            s.tally[rid][choice] += stake;
+            r.totalVoted += stake;
+        }
+        s.escrowOf[rid][from] = stake;
+        s.choiceOf[rid][from] = choice;
+        emit Voted(rid, from, choice, stake);
+    }
+
+    /// @notice Cancel a signed-vote nonce permanently (authorizer only).
+    function cancelAuthorization(bytes32 nonce) external {
+        SignedVote.cancel(_rs().authState, msg.sender, nonce);
+        emit AuthorizationCanceled(msg.sender, nonce);
+    }
+
+    /// @notice Nonce state of a signed authorization (0 unused, 1 used, 2 canceled).
+    function authorizationState(address authorizer, bytes32 nonce) external view returns (uint8) {
+        return _rs().authState[authorizer][nonce];
+    }
+
     /// Close voting and tally. Plurality wins; quorum failure auto-defers.
     function concludeRound(bytes32 rid) external {
         ResolverStorage storage s = _rs();
@@ -333,16 +385,27 @@ contract Resolver is Initializable {
     /// winners add pro-rata shares of (slashedPool − slashReserved); DEFER voters
     /// and defer rounds return stake whole. The appellant claims bond (+ reserved
     /// share on overturn) from the APPEAL round; upheld bonds are burned (float).
+    /// @notice Claim the escrow+reward of `voter` and pay it to `to`. Permissionless:
+    ///         the payout belongs to `voter`, anyone may relay the claim.
+    function claimTo(bytes32 rid, address voter, address to) external {
+        uint256 payout = _claim(rid, voter, to);
+        emit Claimed(rid, voter, payout);
+    }
+
     function claim(bytes32 rid) external {
+        uint256 payout = _claim(rid, msg.sender, msg.sender);
+        emit Claimed(rid, msg.sender, payout);
+    }
+
+    function _claim(bytes32 rid, address voter, address to) internal returns (uint256 payout) {
         ResolverStorage storage s = _rs();
         Round storage r = s.rounds[rid];
         require(r.status != RoundStatus.Voting, "round live");
-        uint256 payout;
 
-        uint256 stake = s.escrowOf[rid][msg.sender];
+        uint256 stake = s.escrowOf[rid][voter];
         if (stake != 0) {
-            s.escrowOf[rid][msg.sender] = 0;
-            uint8 c = s.choiceOf[rid][msg.sender];
+            s.escrowOf[rid][voter] = 0;
+            uint8 c = s.choiceOf[rid][voter];
             if (r.winner == DEFER || c == DEFER) {
                 payout = stake;
             } else if (c == r.winner) {
@@ -353,7 +416,7 @@ contract Resolver is Initializable {
             }
         }
 
-        if (msg.sender == r.appellant && r.appealBond != 0) {
+        if (voter == r.appellant && r.appealBond != 0) {
             if (r.winner == r.priorWinner) {
                 r.appealBond = 0; // upheld: burned (stays as contract float)
             } else {
@@ -364,8 +427,7 @@ contract Resolver is Initializable {
         }
 
         require(payout != 0, "nothing to claim");
-        emit Claimed(rid, msg.sender, payout); // state zeroed above; CEI-safe
-        require(s.stakeToken.transfer(msg.sender, payout), "payout failed"); // contract pays out escrow
+        require(s.stakeToken.transfer(to, payout), "payout failed"); // contract pays out escrow
     }
 
     uint256[50] private __resolverGap;
