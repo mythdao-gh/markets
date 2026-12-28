@@ -19,29 +19,28 @@
   "publishDir": "site/dist",
   "governance": [
     {
-      "name": "factory",
-      "configKey": "factory",
-      "kind": "ownable"
+      "name": "beacon",
+      "configKey": "beacon",
+      "kind": "beacon",
+      "ids": [
+        "eventId",
+        "outcomeId"
+      ]
     },
     {
-      "name": "resolver",
-      "configKey": "resolver",
-      "kind": "ownable"
+      "name": "factory",
+      "configKey": "factory",
+      "kind": "governedProxy"
     },
     {
       "name": "credits",
       "configKey": "credits",
-      "kind": "ownable"
+      "kind": "governedProxy"
     },
     {
-      "name": "eventBeacon",
-      "configKey": "eventBeacon",
-      "kind": "beacon"
-    },
-    {
-      "name": "outcomeBeacon",
-      "configKey": "outcomeBeacon",
-      "kind": "beacon"
+      "name": "resolver",
+      "configKey": "resolver",
+      "kind": "governedProxy"
     }
   ],
   "preDeploy": [
