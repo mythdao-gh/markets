@@ -77,7 +77,8 @@ async function main() {
     const decisionIface = [
       "function decide() returns (bool)",
       "function execute()",
-      "function config() view returns (address passEvent,address failEvent,uint64 resolutionBlock,uint256 minPool,address target,uint256 value,bytes data)",
+      "function config() view returns (address passEvent,address failEvent,uint64 resolutionBlock,uint256 minPool,address target,uint256 value,bytes data,bytes32 payloadHash)",
+      "function passed() view returns (bool)",
     ];
     const evtIface = ["function deposit(uint8,uint256)"];
 
@@ -91,6 +92,7 @@ async function main() {
         data: "0x",
         passMetadataURI: `pass-${tag}`,
         failMetadataURI: `fail-${tag}`,
+        payloadHash: "0x" + "00".repeat(32), // unbound: this decision does not authorize an executor batch
       });
       const rc = await tx.wait();
       // Read the decision address from THIS receipt's log, not a global query.
