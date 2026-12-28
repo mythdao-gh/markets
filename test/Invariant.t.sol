@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {Resolver, ResolverStake} from "../src/Resolver.sol";
 import {Event} from "../src/Event.sol";
@@ -16,7 +17,7 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 ///   stake backing:    underlying(resolver) == Σ real stake supply
 ///   event accounting: underlying(event) == poolIn − paidOut;  Σ real supplies == poolIn − burnedReal
 ///   credits:          totalCredits == Σ user credits;  Σ fake supplies == fakeMinted − fakeBurned
-contract MarketsInvariantTest is Test {
+contract MarketsInvariantTest is Test, MarketsFixture {
     Handler h;
 
     function setUp() public {
@@ -45,7 +46,7 @@ contract MarketsInvariantTest is Test {
     }
 }
 
-contract Handler is Test {
+contract Handler is Test, MarketsFixture {
     uint8 internal constant DEFER = type(uint8).max;
 
     MockERC20 public underlying;
@@ -68,10 +69,7 @@ contract Handler is Test {
 
     constructor() {
         underlying = new MockERC20();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        EventFactory factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
         Resolver.Params memory p = Resolver.Params({
             slashBps: 1000, quorumBps: 100, window: 5, deferPeriod: 10, windowMax: 40,
             challengeWindow: 3, levelMax: 2, appellantShareBps: 1000, appealBond: 50

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {UpgradeableBeacon} from "openzeppelin-contracts/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {EventFactory} from "../src/EventFactory.sol";
@@ -27,8 +28,7 @@ contract Bounty {
     }
 }
 
-contract FutarchyTest is Test {
-    EventFactory factory;
+contract FutarchyTest is Test, MarketsFixture {
     FutarchyFactory ffactory;
     MockERC20 underlying;
     MockCredits credits;
@@ -40,11 +40,8 @@ contract FutarchyTest is Test {
     function setUp() public {
         underlying = new MockERC20();
         credits = new MockCredits();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon =
-            new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         factory.setResolverFor(address(underlying), resolver);
         factory.setCreditsFor(address(underlying), address(credits));
         ffactory = new FutarchyFactory(factory);
@@ -280,10 +277,8 @@ contract FutarchyTest is Test {
 /// End to end with no privileged key: the passed decision (two conditional
 /// markets) releases a GovernanceExecutor batch that calls setRoster; the
 /// elected members then sign and execute a transaction.
-contract FutarchyElectsCommitteeTest is Test {
-    UpgradeableBeacon eventBeacon;
-    UpgradeableBeacon outcomeBeacon;
-    EventFactory factory;
+contract FutarchyElectsCommitteeTest is Test, MarketsFixture {
+
     FutarchyFactory ffactory;
     GovernanceExecutor exec;
     MockERC20 underlying;
@@ -305,10 +300,8 @@ contract FutarchyElectsCommitteeTest is Test {
         m2 = vm.addr(pk2);
         underlying = new MockERC20();
         credits = new MockCredits();
-        eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         factory.setResolverFor(address(underlying), makeAddr("resolver"));
         factory.setCreditsFor(address(underlying), address(credits));
         ffactory = new FutarchyFactory(factory);

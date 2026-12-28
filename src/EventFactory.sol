@@ -2,12 +2,13 @@
 pragma solidity ^0.8.13;
 
 import {Initializable} from "openzeppelin-contracts-upgradeable/contracts/proxy/utils/Initializable.sol";
-import {UpgradeableBeacon} from "openzeppelin-contracts/contracts/proxy/beacon/UpgradeableBeacon.sol";
-import {BeaconProxy} from "openzeppelin-contracts/contracts/proxy/beacon/BeaconProxy.sol";
+import {GovernedProxy} from "governance/GovernedProxy.sol";
+import {IMultiBeacon} from "governance/IMultiBeacon.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {Event} from "./Event.sol";
 import {OutcomeToken} from "./OutcomeToken.sol";
 import {MarketsSlots} from "./MarketsSlots.sol";
+import {IGovernanceAuthority} from "governance/IGovernanceAuthority.sol";
 
 /// EventFactory — deploys events (beacon proxies, one per event; the address is the
 /// public handle) and their outcome tokens (beacon proxies over the outcome
@@ -16,12 +17,17 @@ import {MarketsSlots} from "./MarketsSlots.sol";
 contract EventFactory is Initializable {
     struct FactoryStorage {
         address owner;
-        UpgradeableBeacon eventBeacon;
-        UpgradeableBeacon outcomeBeacon;
+        IMultiBeacon beacon; // one MultiBeacon serving the Event + OutcomeToken set
+        bytes32 eventId;
+        bytes32 outcomeId;
         mapping(address => address) resolverOf; // underlying => resolver
         mapping(address => address) creditsOf; //  underlying => credits registry
         mapping(address => bool) isEvent;
         address[] events;
+        // G-6 governance seam: an authority (GovernanceExecutor/Committee via
+        // IGovernanceAuthority) may also exercise the owner-gated config. The
+        // owner stays as the bootstrap key and may be handed over entirely.
+        address authority;
     }
 
     event EventCreated(
@@ -29,6 +35,7 @@ contract EventFactory is Initializable {
     );
     event ResolverSet(address indexed underlying, address resolver);
     event CreditsSet(address indexed underlying, address credits);
+    event AuthoritySet(address authority);
 
     error NotOwner();
 
@@ -39,19 +46,37 @@ contract EventFactory is Initializable {
         }
     }
 
-    function initialize(address owner_, UpgradeableBeacon eventBeacon_, UpgradeableBeacon outcomeBeacon_)
+    function initialize(address owner_, IMultiBeacon beacon_, bytes32 eventId_, bytes32 outcomeId_)
         external
         initializer
     {
         FactoryStorage storage s = _f();
         s.owner = owner_;
-        s.eventBeacon = eventBeacon_;
-        s.outcomeBeacon = outcomeBeacon_;
+        s.beacon = beacon_;
+        s.eventId = eventId_;
+        s.outcomeId = outcomeId_;
     }
 
     modifier onlyOwner() {
-        if (msg.sender != _f().owner) revert NotOwner();
+        FactoryStorage storage s = _f();
+        if (msg.sender != s.owner) {
+            address a = s.authority;
+            if (a == address(0)) revert NotOwner();
+            (bool ok, bytes memory ret) =
+                a.staticcall(abi.encodeCall(IGovernanceAuthority.isAuthorized, (address(this), msg.sender, msg.sig, msg.data)));
+            if (!ok || ret.length < 32 || !abi.decode(ret, (bool))) revert NotOwner();
+        }
         _;
+    }
+
+    function authority() external view returns (address) {
+        return _f().authority;
+    }
+
+    /// @notice Point the config gate at a governance authority (owner only).
+    function setAuthority(address authority_) external onlyOwner {
+        _f().authority = authority_;
+        emit AuthoritySet(authority_);
     }
 
     function owner() external view returns (address) {
@@ -62,12 +87,16 @@ contract EventFactory is Initializable {
         _f().owner = newOwner;
     }
 
-    function eventBeacon() external view returns (UpgradeableBeacon) {
-        return _f().eventBeacon;
+    function beacon() external view returns (address) {
+        return address(_f().beacon);
     }
 
-    function outcomeBeacon() external view returns (UpgradeableBeacon) {
-        return _f().outcomeBeacon;
+    function eventId() external view returns (bytes32) {
+        return _f().eventId;
+    }
+
+    function outcomeId() external view returns (bytes32) {
+        return _f().outcomeId;
     }
 
     function resolverOf(address underlying) external view returns (address) {
@@ -110,8 +139,9 @@ contract EventFactory is Initializable {
         require(resolver != address(0) && credits != address(0), "underlying not registered");
 
         event_ = address(
-            new BeaconProxy(
-                address(s.eventBeacon),
+            new GovernedProxy(
+                address(s.beacon),
+                s.eventId,
                 abi.encodeCall(Event.initialize, (underlying, resolver, credits, outcomes, resolutionBlock, metadataURI))
             )
         );
@@ -119,8 +149,9 @@ contract EventFactory is Initializable {
         for (uint8 k; k < outcomes; k++) {
             string memory name = string.concat(metadataURI, " #", _u8(k));
             tokens[k] = address(
-                new BeaconProxy(
-                    address(s.outcomeBeacon),
+                new GovernedProxy(
+                    address(s.beacon),
+                    s.outcomeId,
                     abi.encodeCall(OutcomeToken.initialize, (underlying, event_, credits, name, name))
                 )
             );

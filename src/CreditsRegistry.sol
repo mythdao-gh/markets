@@ -6,6 +6,7 @@ import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/Reentrancy
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {OutcomeToken} from "./OutcomeToken.sol";
 import {MarketsSlots} from "./MarketsSlots.sol";
+import {IGovernanceAuthority} from "governance/IGovernanceAuthority.sol";
 
 interface IFactory {
     function isEvent(address e) external view returns (bool);
@@ -26,11 +27,13 @@ contract CreditsRegistry is Initializable, ReentrancyGuard {
         mapping(address => uint256) credits;
         mapping(address => bool) welcomed;
         uint256 totalCredits;
+        address authority; // G-6 governance seam (see EventFactory)
     }
 
     event Granted(address indexed user, uint256 amount, string reason);
     event ConvertedToFake(address indexed user, address indexed event_, uint8 outcome, uint256 amount);
     event ConvertedToCredits(address indexed user, address indexed event_, uint8 outcome, uint256 amount);
+    event AuthoritySet(address authority);
 
     error NotOwner();
     error NotRegisteredEvent();
@@ -63,8 +66,25 @@ contract CreditsRegistry is Initializable, ReentrancyGuard {
     }
 
     modifier onlyOwner() {
-        if (msg.sender != _c().owner) revert NotOwner();
+        CreditsStorage storage s = _c();
+        if (msg.sender != s.owner) {
+            address a = s.authority;
+            if (a == address(0)) revert NotOwner();
+            (bool ok, bytes memory ret) =
+                a.staticcall(abi.encodeCall(IGovernanceAuthority.isAuthorized, (address(this), msg.sender, msg.sig, msg.data)));
+            if (!ok || ret.length < 32 || !abi.decode(ret, (bool))) revert NotOwner();
+        }
         _;
+    }
+
+    function authority() external view returns (address) {
+        return _c().authority;
+    }
+
+    /// @notice Point the config gate at a governance authority (owner only).
+    function setAuthority(address authority_) external onlyOwner {
+        _c().authority = authority_;
+        emit AuthoritySet(authority_);
     }
 
     function creditsOf(address user) external view returns (uint256) {

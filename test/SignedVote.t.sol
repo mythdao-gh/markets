@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {UpgradeableBeacon} from "openzeppelin-contracts/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {Event} from "../src/Event.sol";
@@ -25,11 +26,9 @@ contract SmartSigner {
 /// G-2: signed votes and deposits — a relayer sends a transaction the signer
 /// authorized by signature; the digest commits to choice/amount/round and a
 /// nonce; replay, expiry and tampering are refused; EOA and 1271 signers work.
-contract SignedVoteTest is Test {
+contract SignedVoteTest is Test, MarketsFixture {
     MockERC20 underlying;
-    UpgradeableBeacon eventBeacon;
-    UpgradeableBeacon outcomeBeacon;
-    EventFactory factory;
+
     Resolver resolver;
     ResolverStake stake;
     CreditsRegistry credits;
@@ -45,10 +44,8 @@ contract SignedVoteTest is Test {
     function setUp() public {
         alice = vm.addr(alicePk);
         underlying = new MockERC20();
-        eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         credits = CreditsRegistry(address(new CreditsRegistry()));
         credits.initialize(address(this), IERC20(address(underlying)), IFactory(address(factory)), 0);
         stake = ResolverStake(address(new ResolverStake()));

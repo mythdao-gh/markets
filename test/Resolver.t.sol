@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {Resolver, ResolverStake} from "../src/Resolver.sol";
 import {Event} from "../src/Event.sol";
@@ -14,14 +15,13 @@ import {MockCredits} from "./mocks/MockCredits.sol";
 
 /// M-3: the Resolver — rounds, escrow, plurality, quorum, slash/reward, defer,
 /// and the appeal layer (overturn / uphold / defer / Lmax finality bound).
-contract ResolverTest is Test {
+contract ResolverTest is Test, MarketsFixture {
     uint8 internal constant DEFER = type(uint8).max;
 
     MockERC20 underlying;
     MockCredits credits;
     Resolver resolver;
     ResolverStake stake;
-    EventFactory factory;
     Event evt;
     OutcomeToken t0;
     OutcomeToken t1;
@@ -46,10 +46,8 @@ contract ResolverTest is Test {
     function setUp() public {
         underlying = new MockERC20();
         credits = new MockCredits();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
 
         stake = ResolverStake(
             address(

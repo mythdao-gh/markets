@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {UpgradeableBeacon} from "openzeppelin-contracts/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import {EventFactory} from "../src/EventFactory.sol";
 import {Event} from "../src/Event.sol";
@@ -12,8 +13,7 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 import {MockCredits} from "./mocks/MockCredits.sol";
 
 /// B-6 consumer #2: deposit-many + redeem through one packed batch program.
-contract EventBatcherTest is Test {
-    EventFactory factory;
+contract EventBatcherTest is Test, MarketsFixture {
     MockERC20 underlying;
     MockCredits credits;
     address resolver = makeAddr("resolver");
@@ -28,10 +28,8 @@ contract EventBatcherTest is Test {
     function setUp() public {
         underlying = new MockERC20();
         credits = new MockCredits();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         factory.setResolverFor(address(underlying), resolver);
         factory.setCreditsFor(address(underlying), address(credits));
 

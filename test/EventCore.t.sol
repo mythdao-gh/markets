@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {UpgradeableBeacon} from "openzeppelin-contracts/contracts/proxy/beacon/UpgradeableBeacon.sol";
 import {EventFactory} from "../src/EventFactory.sol";
 import {Event} from "../src/Event.sol";
@@ -12,8 +13,7 @@ import {MockCredits} from "./mocks/MockCredits.sol";
 
 /// M-2 (+ M-5 redemption math, resolver faked by prank): events, outcome tokens,
 /// deposits with cutoff, proportional redemption, loser no-op, zero-winner unwind.
-contract EventCoreTest is Test {
-    EventFactory factory;
+contract EventCoreTest is Test, MarketsFixture {
     MockERC20 underlying;
     MockCredits credits;
     address resolver = makeAddr("resolver");
@@ -28,10 +28,8 @@ contract EventCoreTest is Test {
     function setUp() public {
         underlying = new MockERC20();
         credits = new MockCredits();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         factory.setResolverFor(address(underlying), resolver);
         factory.setCreditsFor(address(underlying), address(credits));
 
@@ -142,9 +140,8 @@ contract EventCoreTest is Test {
     function test_event_beacon_upgrade_preserves_state() public {
         vm.prank(alice);
         evt.deposit(0, 500);
-        UpgradeableBeacon eb = factory.eventBeacon();
         address v2 = address(new Event());
-        eb.upgradeTo(v2);
+        beacon.setImplementation(EVENT_ID, v2, "");
         assertEq(t0.realOf(alice), 500);
         (Event.Status st,, uint256 rb) = evt.state();
         assertEq(uint8(st), uint8(Event.Status.Open));

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.13;
 
 import {Test} from "forge-std/Test.sol";
+import {MarketsFixture} from "./mocks/MarketsFixture.sol";
 import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {CreditsRegistry, IFactory} from "../src/CreditsRegistry.sol";
 import {EventFactory} from "../src/EventFactory.sol";
@@ -13,10 +14,9 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 
 /// M-4: the CreditsRegistry — grants, conversions, recredit, registry↔factory
 /// cross-check.
-contract CreditsTest is Test {
+contract CreditsTest is Test, MarketsFixture {
     MockERC20 underlying;
     CreditsRegistry credits;
-    EventFactory factory;
     Event evt;
     OutcomeToken t0;
     OutcomeToken t1;
@@ -26,10 +26,8 @@ contract CreditsTest is Test {
 
     function setUp() public {
         underlying = new MockERC20();
-        UpgradeableBeacon eventBeacon = new UpgradeableBeacon(address(new Event()), address(this));
-        UpgradeableBeacon outcomeBeacon = new UpgradeableBeacon(address(new OutcomeToken()), address(this));
-        factory = new EventFactory();
-        factory.initialize(address(this), eventBeacon, outcomeBeacon);
+        _setUpMarketsBeacon(address(this));
+        
         credits = CreditsRegistry(
             address(
                 new ERC1967Proxy(
