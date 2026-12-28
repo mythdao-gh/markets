@@ -8,12 +8,18 @@ import { isPrivacySupported, runCoinsPrivately, shieldErc20 } from "@mythdao/con
 import { bootstrapRailgunSession, type RailgunHost } from "@mythdao/contract-api/host-railgun";
 import { renderAdmin, type GovernanceEntry } from "./admin";
 import { renderFutarchy } from "./futarchy";
+import { readGovernedProxy } from "./governed";
 
 interface Config {
   chainId?: number;
   factory: string;
-  eventBeacon: string;
-  outcomeBeacon: string;
+  /** G-6: one MultiBeacon serving the whole markets set. */
+  beacon?: string;
+  eventId?: string;
+  outcomeId?: string;
+  /** legacy single-beacon fields (pre-G-6 configs) */
+  eventBeacon?: string;
+  outcomeBeacon?: string;
   trustedEventImpl: string;
   trustedOutcomeImpl: string;
   governance?: GovernanceEntry[];
@@ -26,7 +32,6 @@ interface Config {
   futarchy?: string[];
 }
 
-const ERC1967_BEACON_SLOT = "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50";
 
 const EVENT_IFACE = new Interface([
   "function state() view returns (uint8 status, uint8 winner, uint256 resolutionBlock)",
@@ -136,17 +141,30 @@ async function refreshBalances() {
   document.getElementById("balances")!.innerHTML = `credits: <span class="credits">${c.toString()}</span>`;
 }
 
-/// Trustless verification (address mode): the address must be an ERC1967 beacon
-/// proxy whose beacon's implementation is the version-pinned trusted Event impl.
+/// Trustless verification (address mode, G-9): the address must be a governed
+/// proxy whose (beacon, id) is the configured Event id and whose beacon-resolved
+/// implementation is the version-pinned trusted Event impl.
+///
+/// The read is the shared function-first path (`beacon()`/`id()`, slot fallback,
+/// then `beacon.implementation(id)`) — the same helper a listener or a proof
+/// verifier uses, so the dApp and the off-chain readers agree on what an event
+/// "is".
 async function verifyEvent(addr: string): Promise<string | null> {
   const code = await provider.getCode(addr);
   if (code === "0x") return "no contract at that address";
-  const beaconWord = await provider.getStorage(addr, ERC1967_BEACON_SLOT);
-  const beacon = getAddress("0x" + beaconWord.slice(26));
-  if (beacon.toLowerCase() !== cfg.eventBeacon.toLowerCase()) return "not a proxy of the trusted event beacon";
-  const beaconC = new Contract(beacon, ["function implementation() view returns (address)"], provider);
-  const impl = (await beaconC.implementation()) as string;
-  if (impl.toLowerCase() !== cfg.trustedEventImpl.toLowerCase()) return "untrusted implementation (wrong version)";
+  const gov = await readGovernedProxy(provider as never, addr);
+  if (!gov.isProxy || !gov.beacon) return "not a governed proxy";
+  if (cfg.beacon) {
+    if (gov.beacon.toLowerCase() !== cfg.beacon.toLowerCase()) return "not a proxy of the trusted beacon";
+    if (cfg.eventId && gov.id && gov.id.toLowerCase() !== cfg.eventId.toLowerCase()) {
+      return "wrong governance id (not an Event)";
+    }
+  } else if (cfg.eventBeacon) {
+    if (gov.beacon.toLowerCase() !== cfg.eventBeacon.toLowerCase()) return "not a proxy of the trusted event beacon";
+  }
+  if (!gov.implementation || gov.implementation.toLowerCase() !== cfg.trustedEventImpl.toLowerCase()) {
+    return "untrusted implementation (wrong version)";
+  }
   return null;
 }
 
